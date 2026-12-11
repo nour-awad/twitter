@@ -1,22 +1,26 @@
-"""saga-orchestrator: *orchestrated* Saga for user registration (Weeks 5-7).
+"""saga-orchestrator: runs *orchestrated* business processes (Weeks 5-7).
 
 Registering a user touches four services, each with its own database, so a
 single ACID transaction is impossible. The Saga pattern replaces it with a
-sequence of local transactions + compensating actions:
+sequence of local transactions + compensating actions.
 
-    step                 action                         compensation
-    -------------------  -----------------------------  ------------------------
-    1 create_credentials auth  POST /internal/credentials  DELETE credentials
-    2 create_profile     user  POST /internal/users        DELETE user (emits user.deleted)
-    3 init_timeline      timeline POST /internal/timelines DELETE timeline
-    4 send_welcome       notification POST welcome      (retriable, after pivot)
+The process itself is a BPMN 2.0 model, processes/registration.bpmn. This
+module is the engine: it walks the model, calls the service each task names,
+and records every step.
 
-If step N fails, steps N-1..1 are compensated in reverse order. The saga
-log is persisted, so after a crash the orchestrator *recovers* on start-up
-by compensating half-finished sagas (self-healing, Week 10).
+    task                 call                              undo task
+    -------------------  --------------------------------  -------------------
+    create_credentials   auth  POST /internal/credentials  delete_credentials
+    create_profile       user  POST /internal/users        delete_profile
+    init_timeline        timeline POST /internal/timelines drop_timeline
+    send_welcome         notification POST welcome         (3 attempts, then skipped)
+
+If a task fails, the completed ones are undone, newest first. The step log is
+persisted, so after a crash the orchestrator *recovers* on start-up
+(self-healing, Week 10).
 
 Contrast with account deletion, which is choreographed via user.deleted
-events (no central coordinator) -- see docs/07-orchestration-vs-choreography.md.
+events (no central coordinator) -- see docs/course-map.md, Week 7.
 """
 
 from __future__ import annotations
@@ -24,17 +28,18 @@ from __future__ import annotations
 import json
 import logging
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
 from datetime import datetime
-from typing import Awaitable, Callable
+from pathlib import Path
 from uuid import uuid4
 
+import httpx
 from fastapi import HTTPException, Query, status
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
-from sqlalchemy import DateTime, Integer, String, Text, select
+from sqlalchemy import DateTime, Integer, String, Text, func, select
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
+from saga_orchestrator.bpmn import Node, Process, load_processes
 from twitter_common.config import AUTH_URL, NOTIFICATION_URL, TIMELINE_URL, USER_URL, database_url
 from twitter_common.db import create_schema, db_ready_check, make_engine, make_session_factory, utcnow
 from twitter_common.observability import SAGAS
@@ -53,7 +58,7 @@ class Base(DeclarativeBase):
 class SagaInstance(Base):
     __tablename__ = "saga_instances"
     id: Mapped[str] = mapped_column(String(36), primary_key=True)
-    saga_type: Mapped[str] = mapped_column(String(64))
+    saga_type: Mapped[str] = mapped_column(String(64))  # id of the BPMN process
     status: Mapped[str] = mapped_column(String(16), index=True)  # RUNNING|COMPLETED|COMPENSATING|COMPENSATED|FAILED
     context: Mapped[str] = mapped_column(Text)  # never contains secrets
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -65,7 +70,7 @@ class SagaStep(Base):
     __tablename__ = "saga_steps"
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     saga_id: Mapped[str] = mapped_column(String(36), index=True)
-    step: Mapped[str] = mapped_column(String(64))
+    step: Mapped[str] = mapped_column(String(64))  # id of the BPMN serviceTask
     phase: Mapped[str] = mapped_column(String(16))  # execute|compensate
     status: Mapped[str] = mapped_column(String(16))  # ok|failed
     detail: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -76,6 +81,7 @@ engine = make_engine(database_url("saga"))
 Session = make_session_factory(engine)
 tokens = ServiceTokenProvider(SERVICE)
 clients: dict[str, ResilientClient] = {}
+PROCESSES = load_processes(Path(__file__).parent / "processes")
 
 
 class StepFailed(Exception):
@@ -84,68 +90,21 @@ class StepFailed(Exception):
         self.step, self.status_code, self.detail = step, status_code, detail
 
 
-async def _call(client: str, method: str, path: str, step: str, body: dict | None = None) -> dict:
+async def _invoke(task: Node, ctx: dict) -> None:
+    """Perform the HTTP call that a BPMN serviceTask declares."""
+    call = task.call
+    assert call is not None
+    body = {f: ctx[f] for f in call.fields} if call.fields else None
     try:
-        resp = await clients[client].request(method, path, json=body)
-    except DependencyUnavailable as exc:
-        raise StepFailed(step, 503, str(exc)) from exc
+        resp = await clients[call.service].request(call.method, call.path.format(**ctx), json=body)
+    except (DependencyUnavailable, httpx.HTTPError) as exc:
+        raise StepFailed(task.id, 503, str(exc)) from exc
     if resp.status_code >= 400:
         try:
             detail = resp.json().get("detail", resp.text)
         except ValueError:
             detail = resp.text
-        raise StepFailed(step, resp.status_code, str(detail))
-    return resp.json() if resp.content else {}
-
-
-# ============================================================ saga definition
-@dataclass
-class Step:
-    name: str
-    action: Callable[[dict], Awaitable[None]]
-    compensation: Callable[[dict], Awaitable[None]] | None
-    retriable: bool = False  # steps after the pivot must eventually succeed, never compensate
-
-
-async def create_credentials(ctx: dict) -> None:
-    await _call("auth", "POST", "/internal/credentials", "create_credentials",
-                {"user_id": ctx["user_id"], "username": ctx["username"], "email": ctx["email"],
-                 "password": ctx["password"]})
-
-
-async def delete_credentials(ctx: dict) -> None:
-    await _call("auth", "DELETE", f"/internal/credentials/{ctx['user_id']}", "delete_credentials")
-
-
-async def create_profile(ctx: dict) -> None:
-    await _call("user", "POST", "/internal/users", "create_profile",
-                {"user_id": ctx["user_id"], "username": ctx["username"], "display_name": ctx["display_name"]})
-
-
-async def delete_profile(ctx: dict) -> None:
-    await _call("user", "DELETE", f"/internal/users/{ctx['user_id']}", "delete_profile")
-
-
-async def init_timeline(ctx: dict) -> None:
-    await _call("timeline", "POST", "/internal/timelines", "init_timeline", {"user_id": ctx["user_id"]})
-
-
-async def drop_timeline(ctx: dict) -> None:
-    await _call("timeline", "DELETE", f"/internal/timelines/{ctx['user_id']}", "drop_timeline")
-
-
-async def send_welcome(ctx: dict) -> None:
-    await _call("notification", "POST", "/internal/notifications/welcome", "send_welcome",
-                {"user_id": ctx["user_id"], "username": ctx["username"]})
-
-
-REGISTRATION_SAGA = [
-    Step("create_credentials", create_credentials, delete_credentials),
-    Step("create_profile", create_profile, delete_profile),
-    Step("init_timeline", init_timeline, drop_timeline),
-    Step("send_welcome", send_welcome, None, retriable=True),
-]
-STEPS_BY_NAME = {s.name: s for s in REGISTRATION_SAGA}
+        raise StepFailed(task.id, resp.status_code, str(detail))
 
 
 async def _log(saga_id: str, step: str, phase: str, status_: str, detail: str | None = None) -> None:
@@ -161,71 +120,101 @@ async def _set_status(saga_id: str, status_: str, error: str | None = None) -> N
             saga.error = error
 
 
-async def compensate(saga_id: str, ctx: dict, completed: list[str]) -> None:
+async def _finish(process: Process, saga_id: str, status_: str, error: str | None = None) -> None:
+    await _set_status(saga_id, status_, error)
+    SAGAS.labels(process.id, status_.lower()).inc()
+
+
+# ============================================================ process engine
+async def _run_task(saga_id: str, task: Node, ctx: dict) -> StepFailed | None:
+    assert task.call is not None
+    failure: StepFailed | None = None
+    for _ in range(task.call.attempts):
+        try:
+            await _invoke(task, ctx)
+            await _log(saga_id, task.id, "execute", "ok")
+            return None
+        except StepFailed as exc:
+            failure = exc
+            await _log(saga_id, task.id, "execute", "failed", str(exc))
+    return failure
+
+
+async def compensate(process: Process, saga_id: str, ctx: dict, completed: list[str]) -> bool:
+    """Run the undo task of every completed task, newest first. False if one of them failed."""
     await _set_status(saga_id, "COMPENSATING")
-    for name in reversed(completed):
-        step = STEPS_BY_NAME[name]
-        if step.compensation is None:
+    for task_id in reversed(completed):
+        undo = process.nodes[task_id].undo
+        if undo is None:
             continue
         try:
-            await step.compensation(ctx)
-            await _log(saga_id, name, "compensate", "ok")
-        except Exception as exc:  # noqa: BLE001
+            await _invoke(process.nodes[undo], ctx)
+            await _log(saga_id, task_id, "compensate", "ok")
+        except StepFailed as exc:
             # A failed compensation needs a human (or a retry job): mark FAILED.
-            await _log(saga_id, name, "compensate", "failed", str(exc))
-            await _set_status(saga_id, "FAILED", f"compensation of {name} failed: {exc}")
-            SAGAS.labels("registration", "failed").inc()
-            return
-    await _set_status(saga_id, "COMPENSATED")
-    SAGAS.labels("registration", "compensated").inc()
+            await _log(saga_id, task_id, "compensate", "failed", str(exc))
+            await _finish(process, saga_id, "FAILED", f"undoing {task_id} failed: {exc}")
+            return False
+    return True
 
 
-async def run_registration(ctx: dict) -> tuple[SagaInstance, StepFailed | None]:
+async def run_process(process: Process, saga_id: str, ctx: dict, at: str, completed: list[str]) -> StepFailed | None:
+    """Move one instance through the BPMN model, from node `at` to an end event."""
+    failure: StepFailed | None = None
+    compensated = False
+    node = process.nodes[at]
+    while node.type != "endEvent":
+        target = node.next
+        if node.type == "serviceTask":
+            error = await _run_task(saga_id, node, ctx)
+            if error is None:
+                completed.append(node.id)
+            elif node.on_error is None:  # the model does not say what to do: stop and flag it
+                await _finish(process, saga_id, "FAILED", str(error))
+                return error
+            else:
+                failure, target = error, node.on_error
+        elif node.type == "intermediateThrowEvent":
+            if not await compensate(process, saga_id, ctx, completed):
+                return failure
+            compensated = True
+        assert target is not None  # guaranteed by bpmn.parse
+        node = process.nodes[target]
+    if compensated:
+        await _finish(process, saga_id, "COMPENSATED", str(failure))
+        return failure
+    await _finish(process, saga_id, "COMPLETED")
+    return None
+
+
+async def start_process(process: Process, ctx: dict) -> tuple[str, StepFailed | None]:
     saga_id = str(uuid4())
     public_ctx = {k: v for k, v in ctx.items() if k != "password"}  # never persist secrets
     async with Session() as s, s.begin():
-        s.add(SagaInstance(id=saga_id, saga_type="registration", status="RUNNING", context=json.dumps(public_ctx)))
-    completed: list[str] = []
-    failure: StepFailed | None = None
-    for step in REGISTRATION_SAGA:
-        attempts = 3 if step.retriable else 1
-        for attempt in range(attempts):
-            try:
-                await step.action(ctx)
-                await _log(saga_id, step.name, "execute", "ok")
-                completed.append(step.name)
-                break
-            except StepFailed as exc:
-                await _log(saga_id, step.name, "execute", "failed", str(exc))
-                if attempt == attempts - 1:
-                    if step.retriable:
-                        log.warning("retriable step %s still failing; leaving for later", step.name)
-                        break
-                    failure = exc
-        if failure:
-            break
-    if failure:
-        await compensate(saga_id, ctx, completed)
-    else:
-        await _set_status(saga_id, "COMPLETED")
-        SAGAS.labels("registration", "completed").inc()
-    async with Session() as s:
-        return await s.get(SagaInstance, saga_id), failure
+        s.add(SagaInstance(id=saga_id, saga_type=process.id, status="RUNNING", context=json.dumps(public_ctx)))
+    return saga_id, await run_process(process, saga_id, ctx, process.start, [])
 
 
 async def recover_incomplete_sagas() -> int:
-    """On start-up: anything still RUNNING/COMPENSATING was interrupted by a crash."""
+    """On start-up: anything still RUNNING/COMPENSATING was interrupted by a crash.
+
+    Past the last undoable task the instance is finished forwards; before it, it is rolled back.
+    """
     async with Session() as s:
         stuck = (await s.execute(select(SagaInstance).where(
             SagaInstance.status.in_(["RUNNING", "COMPENSATING"])))).scalars().all()
     for saga in stuck:
+        process, ctx = PROCESSES[saga.saga_type], json.loads(saga.context)
         async with Session() as s:
             steps = (await s.execute(select(SagaStep).where(SagaStep.saga_id == saga.id)
                                      .order_by(SagaStep.id))).scalars().all()
         done = [st.step for st in steps if st.phase == "execute" and st.status == "ok"]
         undone = {st.step for st in steps if st.phase == "compensate" and st.status == "ok"}
-        log.warning("recovering saga %s (%s); compensating %s", saga.id, saga.status, done)
-        await compensate(saga.id, json.loads(saga.context), [d for d in done if d not in undone])
+        log.warning("recovering saga %s (%s); completed steps: %s", saga.id, saga.status, done)
+        if saga.status == "RUNNING" and done and process.undoable <= set(done):
+            await run_process(process, saga.id, ctx, process.nodes[done[-1]].next or process.start, done)
+        elif await compensate(process, saga.id, ctx, [d for d in done if d not in undone]):
+            await _finish(process, saga.id, "COMPENSATED", "interrupted by a restart")
     return len(stuck)
 
 
@@ -251,7 +240,7 @@ async def lifespan(app):  # type: ignore[no-untyped-def]
 app = create_service_app(
     name=SERVICE,
     title="Saga Orchestrator",
-    description="Orchestrated sagas with persisted saga log, compensation and crash recovery.",
+    description="Runs BPMN 2.0 processes as sagas: persisted step log, compensation and crash recovery.",
     lifespan=lifespan,
     ready_checks={"database": db_ready_check(engine)},
 )
@@ -274,6 +263,14 @@ class SagaOut(BaseModel):
     created_at: datetime
 
 
+def mask_email(ctx: dict) -> dict:
+    """The process monitor is readable without logging in, so it must not expose email addresses."""
+    if "email" not in ctx:
+        return ctx
+    name, _, domain = ctx["email"].partition("@")
+    return ctx | {"email": f"{name[:1]}***@{domain}"}
+
+
 async def describe(saga_id: str) -> SagaOut:
     async with Session() as s:
         saga = await s.get(SagaInstance, saga_id)
@@ -281,8 +278,8 @@ async def describe(saga_id: str) -> SagaOut:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "saga not found")
         steps = (await s.execute(select(SagaStep).where(SagaStep.saga_id == saga_id)
                                  .order_by(SagaStep.id))).scalars().all()
-    return SagaOut(saga_id=saga.id, saga_type=saga.saga_type, status=saga.status, context=json.loads(saga.context),
-                   error=saga.error, created_at=saga.created_at,
+    return SagaOut(saga_id=saga.id, saga_type=saga.saga_type, status=saga.status,
+                   context=mask_email(json.loads(saga.context)), error=saga.error, created_at=saga.created_at,
                    steps=[{"step": st.step, "phase": st.phase, "status": st.status, "detail": st.detail,
                            "at": st.at.isoformat()} for st in steps])
 
@@ -291,8 +288,8 @@ async def describe(saga_id: str) -> SagaOut:
 async def register(body: RegistrationRequest):  # type: ignore[no-untyped-def]
     ctx = {"user_id": str(uuid4()), "username": body.username, "email": str(body.email),
            "password": body.password, "display_name": body.display_name or body.username}
-    saga, failure = await run_registration(ctx)
-    result = (await describe(saga.id)).model_dump(mode="json")
+    saga_id, failure = await start_process(PROCESSES["registration"], ctx)
+    result = (await describe(saga_id)).model_dump(mode="json")
     if failure is None:
         return {"user_id": ctx["user_id"], "username": body.username, "saga": result}
     code = failure.status_code if failure.status_code in (409, 422) else 503
@@ -313,3 +310,38 @@ async def list_sagas(status_filter: str | None = Query(None, alias="status"),
             q = q.where(SagaInstance.status == status_filter.upper())
         ids = (await s.execute(q)).scalars().all()
     return [await describe(i) for i in ids]
+
+
+# ---- process models (BPM) ---------------------------------------------------
+def _process(process_id: str) -> Process:
+    if process_id not in PROCESSES:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "process not found")
+    return PROCESSES[process_id]
+
+
+@app.get("/v1/processes", tags=["processes"])
+async def list_processes() -> list[dict]:
+    """Deployed process models, with how many instances ended in each state."""
+    async with Session() as s:
+        rows = (await s.execute(select(SagaInstance.saga_type, SagaInstance.status, func.count())
+                                .group_by(SagaInstance.saga_type, SagaInstance.status))).all()
+    return [{"id": p.id, "name": p.name, "instances": {st: n for kind, st, n in rows if kind == p.id}}
+            for p in PROCESSES.values()]
+
+
+@app.get("/v1/processes/{process_id}", tags=["processes"])
+async def get_process(process_id: str) -> dict:
+    """The model as a graph with its diagram layout, so a UI can draw it without a BPMN library."""
+    p = _process(process_id)
+    return {"id": p.id, "name": p.name, "edges": p.edges,
+            "nodes": [{"id": n.id, "name": n.name, "type": n.type, "trigger": n.trigger, "undo": n.undo,
+                       "attached_to": n.attached_to, "bounds": p.shapes.get(n.id),
+                       "call": {"service": n.call.service, "method": n.call.method, "path": n.call.path}
+                       if n.call else None} for n in p.nodes.values()]}
+
+
+@app.get("/v1/processes/{process_id}/bpmn", tags=["processes"], response_class=Response)
+async def get_bpmn(process_id: str) -> Response:
+    """The BPMN 2.0 XML that is being executed (opens in Camunda Modeler or bpmn.io)."""
+    return Response(_process(process_id).xml, media_type="application/xml",
+                    headers={"content-disposition": f'attachment; filename="{process_id}.bpmn"'})

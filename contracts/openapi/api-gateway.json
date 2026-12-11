@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Twitter API Gateway",
-    "description": "Single entry point. REST under /api, GraphQL at /graphql, MCP (AI agents) at /mcp. Get a token from POST /api/v1/auth/login, then click *Authorize*.",
+    "description": "Single entry point. Web app at /, REST under /api, GraphQL at /graphql, MCP (AI agents) at /mcp, SOAP (classic SOA) at /soap/TwitterService?wsdl. Get a token from POST /api/v1/auth/login, then click *Authorize*.",
     "version": "1.0.0"
   },
   "paths": {
@@ -152,6 +152,302 @@
         }
       }
     },
+    "/api/v1/bff/home": {
+      "get": {
+        "tags": [
+          "bff"
+        ],
+        "summary": "Home",
+        "description": "Home screen: the CQRS timeline joined with fresh counts and author names.",
+        "operationId": "home_api_v1_bff_home_get",
+        "parameters": [
+          {
+            "name": "before",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Before"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 50,
+              "minimum": 1,
+              "default": 20,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Home Api V1 Bff Home Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/bff/threads/{tweet_id}": {
+      "get": {
+        "tags": [
+          "bff"
+        ],
+        "summary": "Thread",
+        "description": "Tweet screen: the tweet, what it replies to, and its replies.",
+        "operationId": "thread_api_v1_bff_threads__tweet_id__get",
+        "parameters": [
+          {
+            "name": "tweet_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Tweet Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Thread Api V1 Bff Threads  Tweet Id  Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/bff/profiles/{username}": {
+      "get": {
+        "tags": [
+          "bff"
+        ],
+        "summary": "Profile",
+        "description": "Profile screen: the user, their tweets, and whether I follow them.",
+        "operationId": "profile_api_v1_bff_profiles__username__get",
+        "parameters": [
+          {
+            "name": "username",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Username"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Profile Api V1 Bff Profiles  Username  Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/bff/search": {
+      "get": {
+        "tags": [
+          "bff"
+        ],
+        "summary": "Search",
+        "operationId": "search_api_v1_bff_search_get",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "title": "Q"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Search Api V1 Bff Search Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/bff/suggestions": {
+      "get": {
+        "tags": [
+          "bff"
+        ],
+        "summary": "Suggestions",
+        "description": "Newest accounts that I do not follow yet.",
+        "operationId": "suggestions_api_v1_bff_suggestions_get",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 20,
+              "minimum": 1,
+              "default": 4,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": true
+                  },
+                  "title": "Response Suggestions Api V1 Bff Suggestions Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/bff/tweets/{tweet_id}": {
+      "get": {
+        "tags": [
+          "bff"
+        ],
+        "summary": "Tweet Details",
+        "description": "Tweet + author + engagement + replies in ONE round-trip, each in its service's own format.",
+        "operationId": "tweet_details_api_v1_bff_tweets__tweet_id__get",
+        "parameters": [
+          {
+            "name": "tweet_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Tweet Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Tweet Details Api V1 Bff Tweets  Tweet Id  Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/adaptation": {
       "get": {
         "tags": [
@@ -191,51 +487,6 @@
                   "additionalProperties": true,
                   "type": "object",
                   "title": "Response Upstream Status Api V1 Gateway Upstreams Get"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/bff/tweets/{tweet_id}": {
-      "get": {
-        "tags": [
-          "bff"
-        ],
-        "summary": "Tweet Details",
-        "description": "Backend-for-Frontend aggregation: tweet + author + engagement + replies in ONE round-trip.\n\nCalls run in parallel; optional parts degrade to null instead of failing the\nwhole page (and are skipped entirely when the controller is in brownout).",
-        "operationId": "tweet_details_api_v1_bff_tweets__tweet_id__get",
-        "parameters": [
-          {
-            "name": "tweet_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Tweet Id"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "title": "Response Tweet Details Api V1 Bff Tweets  Tweet Id  Get"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }

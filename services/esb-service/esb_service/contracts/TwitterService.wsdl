@@ -1,0 +1,161 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Contract-first, classic SOA style: this WSDL is the source of truth. The ESB validates every request against the
+     schema below and builds every response from it. SOAP 1.2, document/literal wrapped.
+     Operations marked "requires login" expect a WS-Security UsernameToken header. -->
+<wsdl:definitions name="TwitterService"
+                  targetNamespace="urn:twitter:soa:v1"
+                  xmlns:tns="urn:twitter:soa:v1"
+                  xmlns:wsdl="http://schemas.xmlsoap.org/wsdl/"
+                  xmlns:soap12="http://schemas.xmlsoap.org/wsdl/soap12/"
+                  xmlns:xs="http://www.w3.org/2001/XMLSchema">
+
+  <wsdl:types>
+    <xs:schema targetNamespace="urn:twitter:soa:v1" elementFormDefault="qualified">
+      <xs:simpleType name="Username">
+        <xs:restriction base="xs:string"><xs:pattern value="[A-Za-z0-9_]{3,32}"/></xs:restriction>
+      </xs:simpleType>
+      <xs:simpleType name="Email">
+        <xs:restriction base="xs:string"><xs:pattern value="[^@\s]+@[^@\s]+\.[^@\s]+"/></xs:restriction>
+      </xs:simpleType>
+      <xs:simpleType name="Password">
+        <xs:restriction base="xs:string"><xs:minLength value="8"/><xs:maxLength value="128"/></xs:restriction>
+      </xs:simpleType>
+      <xs:simpleType name="DisplayName">
+        <xs:restriction base="xs:string"><xs:minLength value="1"/><xs:maxLength value="64"/></xs:restriction>
+      </xs:simpleType>
+      <xs:simpleType name="TweetText">
+        <xs:restriction base="xs:string"><xs:minLength value="1"/><xs:maxLength value="280"/></xs:restriction>
+      </xs:simpleType>
+      <xs:simpleType name="Identifier">
+        <xs:restriction base="xs:string"><xs:pattern value="[0-9a-f\-]{36}"/></xs:restriction>
+      </xs:simpleType>
+
+      <xs:complexType name="UserProfile">
+        <xs:sequence>
+          <xs:element name="userId" type="tns:Identifier"/>
+          <xs:element name="username" type="tns:Username"/>
+          <xs:element name="displayName" type="xs:string"/>
+          <xs:element name="bio" type="xs:string"/>
+          <xs:element name="followers" type="xs:int"/>
+          <xs:element name="following" type="xs:int"/>
+        </xs:sequence>
+      </xs:complexType>
+
+      <xs:element name="RegisterUser">
+        <xs:complexType><xs:sequence>
+          <xs:element name="username" type="tns:Username"/>
+          <xs:element name="email" type="tns:Email"/>
+          <xs:element name="password" type="tns:Password"/>
+          <xs:element name="displayName" type="tns:DisplayName" minOccurs="0"/>
+        </xs:sequence></xs:complexType>
+      </xs:element>
+      <xs:element name="RegisterUserResponse">
+        <xs:complexType><xs:sequence>
+          <xs:element name="userId" type="tns:Identifier"/>
+          <xs:element name="processId" type="tns:Identifier"/>
+        </xs:sequence></xs:complexType>
+      </xs:element>
+
+      <xs:element name="GetUserProfile">
+        <xs:complexType><xs:sequence>
+          <xs:element name="username" type="tns:Username"/>
+        </xs:sequence></xs:complexType>
+      </xs:element>
+      <xs:element name="GetUserProfileResponse">
+        <xs:complexType><xs:sequence>
+          <xs:element name="user" type="tns:UserProfile"/>
+        </xs:sequence></xs:complexType>
+      </xs:element>
+
+      <xs:element name="PostTweet">
+        <xs:complexType><xs:sequence>
+          <xs:element name="text" type="tns:TweetText"/>
+        </xs:sequence></xs:complexType>
+      </xs:element>
+      <xs:element name="PostTweetResponse">
+        <xs:complexType><xs:sequence>
+          <xs:element name="tweetId" type="tns:Identifier"/>
+          <xs:element name="text" type="xs:string"/>
+        </xs:sequence></xs:complexType>
+      </xs:element>
+
+      <xs:element name="GetTweetDetails">
+        <xs:complexType><xs:sequence>
+          <xs:element name="tweetId" type="tns:Identifier"/>
+        </xs:sequence></xs:complexType>
+      </xs:element>
+      <xs:element name="GetTweetDetailsResponse">
+        <xs:complexType><xs:sequence>
+          <xs:element name="tweetId" type="tns:Identifier"/>
+          <xs:element name="text" type="xs:string"/>
+          <xs:element name="createdAt" type="xs:dateTime"/>
+          <xs:element name="author" type="tns:UserProfile"/>
+          <xs:element name="likes" type="xs:int"/>
+          <xs:element name="retweets" type="xs:int"/>
+        </xs:sequence></xs:complexType>
+      </xs:element>
+    </xs:schema>
+  </wsdl:types>
+
+  <wsdl:message name="RegisterUserRequest"><wsdl:part name="parameters" element="tns:RegisterUser"/></wsdl:message>
+  <wsdl:message name="RegisterUserResponse"><wsdl:part name="parameters" element="tns:RegisterUserResponse"/></wsdl:message>
+  <wsdl:message name="GetUserProfileRequest"><wsdl:part name="parameters" element="tns:GetUserProfile"/></wsdl:message>
+  <wsdl:message name="GetUserProfileResponse"><wsdl:part name="parameters" element="tns:GetUserProfileResponse"/></wsdl:message>
+  <wsdl:message name="PostTweetRequest"><wsdl:part name="parameters" element="tns:PostTweet"/></wsdl:message>
+  <wsdl:message name="PostTweetResponse"><wsdl:part name="parameters" element="tns:PostTweetResponse"/></wsdl:message>
+  <wsdl:message name="GetTweetDetailsRequest"><wsdl:part name="parameters" element="tns:GetTweetDetails"/></wsdl:message>
+  <wsdl:message name="GetTweetDetailsResponse"><wsdl:part name="parameters" element="tns:GetTweetDetailsResponse"/></wsdl:message>
+
+  <wsdl:portType name="TwitterPortType">
+    <wsdl:operation name="RegisterUser">
+      <wsdl:documentation>Create an account. Runs the registration business process.</wsdl:documentation>
+      <wsdl:input message="tns:RegisterUserRequest"/>
+      <wsdl:output message="tns:RegisterUserResponse"/>
+    </wsdl:operation>
+    <wsdl:operation name="GetUserProfile">
+      <wsdl:documentation>Look up a profile by username.</wsdl:documentation>
+      <wsdl:input message="tns:GetUserProfileRequest"/>
+      <wsdl:output message="tns:GetUserProfileResponse"/>
+    </wsdl:operation>
+    <wsdl:operation name="PostTweet">
+      <wsdl:documentation>Publish a tweet (requires login).</wsdl:documentation>
+      <wsdl:input message="tns:PostTweetRequest"/>
+      <wsdl:output message="tns:PostTweetResponse"/>
+    </wsdl:operation>
+    <wsdl:operation name="GetTweetDetails">
+      <wsdl:documentation>Tweet, author and engagement, composed by the ESB from three services.</wsdl:documentation>
+      <wsdl:input message="tns:GetTweetDetailsRequest"/>
+      <wsdl:output message="tns:GetTweetDetailsResponse"/>
+    </wsdl:operation>
+  </wsdl:portType>
+
+  <wsdl:binding name="TwitterSoap12" type="tns:TwitterPortType">
+    <soap12:binding style="document" transport="http://schemas.xmlsoap.org/soap/http"/>
+    <wsdl:operation name="RegisterUser">
+      <soap12:operation soapAction="urn:twitter:soa:v1#RegisterUser"/>
+      <wsdl:input><soap12:body use="literal"/></wsdl:input>
+      <wsdl:output><soap12:body use="literal"/></wsdl:output>
+    </wsdl:operation>
+    <wsdl:operation name="GetUserProfile">
+      <soap12:operation soapAction="urn:twitter:soa:v1#GetUserProfile"/>
+      <wsdl:input><soap12:body use="literal"/></wsdl:input>
+      <wsdl:output><soap12:body use="literal"/></wsdl:output>
+    </wsdl:operation>
+    <wsdl:operation name="PostTweet">
+      <soap12:operation soapAction="urn:twitter:soa:v1#PostTweet"/>
+      <wsdl:input><soap12:body use="literal"/></wsdl:input>
+      <wsdl:output><soap12:body use="literal"/></wsdl:output>
+    </wsdl:operation>
+    <wsdl:operation name="GetTweetDetails">
+      <soap12:operation soapAction="urn:twitter:soa:v1#GetTweetDetails"/>
+      <wsdl:input><soap12:body use="literal"/></wsdl:input>
+      <wsdl:output><soap12:body use="literal"/></wsdl:output>
+    </wsdl:operation>
+  </wsdl:binding>
+
+  <wsdl:service name="TwitterService">
+    <wsdl:port name="TwitterPort" binding="tns:TwitterSoap12">
+      <soap12:address location="http://localhost:8000/soap/TwitterService"/>
+    </wsdl:port>
+  </wsdl:service>
+</wsdl:definitions>

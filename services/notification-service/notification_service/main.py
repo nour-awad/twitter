@@ -17,7 +17,7 @@ from contextlib import asynccontextmanager
 from datetime import datetime
 from uuid import uuid4
 
-from fastapi import Depends, HTTPException, Query, Request
+from fastapi import Depends, Query, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 from sqlalchemy import Boolean, DateTime, String, Text, delete, select, update
@@ -28,7 +28,7 @@ from twitter_common.db import create_schema, db_ready_check, make_engine, make_s
 from twitter_common.config import database_url
 from twitter_common.events import CloudEvent, EventTypes, Topics
 from twitter_common.outbox import claim_event, make_inbox_model
-from twitter_common.security import AUD_PUBLIC, Principal, get_verifier, require_scope, require_service
+from twitter_common.security import Principal, require_scope, require_service
 from twitter_common.service import create_service_app
 
 SERVICE = "notification-service"
@@ -133,6 +133,11 @@ async def on_engagement_event(event: CloudEvent) -> None:
             return []
         actor = (await s.execute(select(Username).where(Username.user_id == d["user_id"]))).scalar_one_or_none()
         kind, verb = kinds[event.type]
+        already = await s.scalar(select(Notification.id).where(
+            Notification.kind == kind, Notification.actor_id == d["user_id"],
+            Notification.tweet_id == d["tweet_id"]).limit(1))
+        if already:  # like, unlike, like again: tell the author once
+            return []
         name = f"@{actor.username}" if actor else "Someone"
         return [Notification(user_id=d["tweet_author_id"], kind=kind, actor_id=d["user_id"], tweet_id=d["tweet_id"],
                              message=f"{name} {verb} your tweet")]
@@ -193,12 +198,12 @@ async def read_all(me: Principal = Depends(require_scope("notifications:read")))
 
 
 @app.get("/v1/notifications/stream", tags=["notifications"])
-async def stream(request: Request, access_token: str = Query(..., description="EventSource cannot send headers")):
-    """Server-Sent Events stream of new notifications."""
-    try:
-        me = await get_verifier().verify(access_token, AUD_PUBLIC)
-    except Exception as exc:
-        raise HTTPException(401, "invalid token") from exc
+async def stream(request: Request, me: Principal = Depends(require_scope("notifications:read"))):
+    """Server-Sent Events stream of new notifications.
+
+    The token is sent as a header, like everywhere else: read the stream with fetch(), because
+    EventSource would force the token into the URL, where it ends up in logs.
+    """
     queue: asyncio.Queue[dict] = asyncio.Queue()
     listeners[me.sub].add(queue)
 

@@ -210,21 +210,8 @@
           "notifications"
         ],
         "summary": "Stream",
-        "description": "Server-Sent Events stream of new notifications.",
+        "description": "Server-Sent Events stream of new notifications.\n\nThe token is sent as a header, like everywhere else: read the stream with fetch(), because\nEventSource would force the token into the URL, where it ends up in logs.",
         "operationId": "stream_v1_notifications_stream_get",
-        "parameters": [
-          {
-            "name": "access_token",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "description": "EventSource cannot send headers",
-              "title": "Access Token"
-            },
-            "description": "EventSource cannot send headers"
-          }
-        ],
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -233,18 +220,13 @@
                 "schema": {}
               }
             }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
           }
-        }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
       }
     },
     "/internal/notifications/welcome": {

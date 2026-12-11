@@ -34,7 +34,7 @@ from twitter_common.config import database_url, env_int
 from twitter_common.db import create_schema, db_ready_check, make_engine, make_session_factory, utcnow
 from twitter_common.events import CloudEvent, EngagementChanged, EventTypes, Topics, make_event
 from twitter_common.outbox import OutboxRelay, add_to_outbox, claim_event, make_inbox_model, make_outbox_model
-from twitter_common.security import Principal, require_scope
+from twitter_common.security import Principal, optional_user, require_scope
 from twitter_common.service import create_service_app
 
 SERVICE = "engagement-service"
@@ -253,6 +253,18 @@ async def engagement(tweet_id: str, as_of_version: int | None = Query(None, ge=0
                      description="Temporal query: rebuild state as it was at this version")) -> EngagementOut:
     async with Session() as s:
         return out(await load(s, tweet_id, as_of_version))
+
+
+@app.get("/v1/engagement", tags=["engagement"])
+async def batch_engagement(ids: str = Query(..., description="comma separated tweet ids"),
+                           me: Principal | None = Depends(optional_user)) -> dict[str, dict]:
+    """Counts for many tweets in one call, plus whether the caller liked or retweeted each one."""
+    wanted = [i for i in ids.split(",") if i][:100]
+    async with Session() as s:
+        aggs = [await load(s, i) for i in wanted]
+    return {a.tweet_id: {"like_count": len(a.likes), "retweet_count": len(a.retweets),
+                         "liked": me is not None and me.sub in a.likes,
+                         "retweeted": me is not None and me.sub in a.retweets} for a in aggs}
 
 
 @app.get("/v1/tweets/{tweet_id}/engagement/events", tags=["engagement"])

@@ -18,6 +18,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import importlib
+import logging
 import os
 import signal
 import sys
@@ -38,6 +39,7 @@ SERVICES = [
     ("aiops-service", "aiops_service.main:app", 9, "AIOPS"),
     ("ai-agent-service", "ai_agent_service.main:app", 10, "AI_AGENT"),
     ("content-filter", "handler:app", 11, "CONTENT_FILTER"),
+    ("esb-service", "esb_service.main:app", 12, "ESB"),
     ("api-gateway", "api_gateway.main:app", 0, "GATEWAY"),
 ]
 
@@ -55,6 +57,7 @@ def configure(base_port: int, data_dir: str | None = None) -> None:
     for _name, _, offset, key in SERVICES:
         os.environ.setdefault(f"{key}_SERVICE_URL", f"http://127.0.0.1:{base_port + offset}")
     os.environ.setdefault("CONTENT_FILTER_URL", f"http://127.0.0.1:{base_port + 11}")
+    os.environ.setdefault("PUBLIC_URL", f"http://localhost:{base_port}")
     os.environ.setdefault("USER_GRPC_PORT", str(base_port + 51))
     os.environ.setdefault("USER_GRPC_TARGET", f"127.0.0.1:{base_port + 51}")
 
@@ -66,7 +69,8 @@ def build_servers(base_port: int) -> list:
     for name, target, offset, _ in SERVICES:
         module, attr = target.split(":")
         app = getattr(importlib.import_module(module), attr)
-        cfg = uvicorn.Config(app, host="127.0.0.1", port=base_port + offset, log_level="warning", lifespan="on")
+        cfg = uvicorn.Config(app, host="127.0.0.1", port=base_port + offset, log_level="warning", lifespan="on",
+                             timeout_graceful_shutdown=2)  # do not wait for open notification streams
         server = uvicorn.Server(cfg)
         server.capture_signals = contextlib.nullcontext  # type: ignore[method-assign]  # we handle signals
         server.install_signal_handlers = lambda: None  # type: ignore[method-assign]  # older uvicorn
@@ -79,15 +83,25 @@ async def main() -> None:
     configure(base)
     servers = build_servers(base)
     loop = asyncio.get_running_loop()
+
+    def stop() -> None:
+        # Open browser tabs hold a notification stream; cutting it is expected, not worth a stack trace.
+        logging.getLogger("uvicorn.error").setLevel(logging.CRITICAL)
+        for _, _, server in servers:
+            server.should_exit = True
+
     for sig in (signal.SIGINT, signal.SIGTERM):
         with contextlib.suppress(NotImplementedError):
-            loop.add_signal_handler(sig, lambda: [setattr(s, "should_exit", True) for _, _, s in servers])
+            loop.add_signal_handler(sig, stop)
     print("\nTwitter microservices dev stack")
     for name, port, _ in servers:
         print(f"  {name:<22} http://localhost:{port}/docs")
     print(f"  {'user-service (gRPC)':<22} localhost:{os.environ['USER_GRPC_PORT']}")
-    print(f"\n  REST  -> http://localhost:{base}/docs\n  GraphQL -> http://localhost:{base}/graphql"
-          f"\n  MCP   -> http://localhost:{base}/mcp\n")
+    print()
+    for label, path in (("Web app", ""), ("REST", "/docs"), ("GraphQL", "/graphql"), ("MCP", "/mcp"),
+                        ("SOAP", "/soap/TwitterService?wsdl")):
+        print(f"  {label:<8} -> http://localhost:{base}{path}")
+    print(flush=True)
     await asyncio.gather(*(s.serve() for _, _, s in servers))
 
 

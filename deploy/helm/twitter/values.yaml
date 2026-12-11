@@ -52,13 +52,13 @@ services:
     database: users
     grpcPort: 50051
     hpa: { min: 2, max: 8, cpu: 70 }
-    callers: [api-gateway, tweet-service, timeline-service, saga-orchestrator, ai-agent-service]
+    callers: [api-gateway, tweet-service, timeline-service, saga-orchestrator, ai-agent-service, esb-service]
   tweet-service:
     module: tweet_service.main:app
     replicas: 2
     database: tweets
     hpa: { min: 2, max: 10, cpu: 70 }
-    callers: [api-gateway]
+    callers: [api-gateway, esb-service]
   timeline-service:
     module: timeline_service.main:app
     replicas: 2
@@ -71,7 +71,7 @@ services:
     replicas: 2
     database: engagement
     hpa: { min: 2, max: 10, cpu: 70 }
-    callers: [api-gateway]
+    callers: [api-gateway, esb-service]
   notification-service:
     module: notification_service.main:app
     replicas: 2
@@ -87,13 +87,17 @@ services:
     module: saga_orchestrator.main:app
     replicas: 1
     database: sagas
-    callers: [api-gateway]
+    callers: [api-gateway, esb-service]
   aiops-service:
     module: aiops_service.main:app
     replicas: 1
     callers: [api-gateway]
   ai-agent-service:
     module: ai_agent_service.main:app
+    replicas: 1
+    callers: [api-gateway]
+  esb-service:                         # SOAP facade; keeps its message log in memory, so one replica
+    module: esb_service.main:app
     replicas: 1
     callers: [api-gateway]
 

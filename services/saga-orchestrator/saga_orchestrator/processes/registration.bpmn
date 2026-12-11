@@ -1,0 +1,249 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Executable BPMN 2.0 model of user registration. saga-orchestrator loads this file at start-up and runs it:
+     the order of the steps, what to call, and how to undo each step are defined HERE, not in Python.
+     It opens in any BPMN tool (Camunda Modeler, bpmn.io). -->
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL"
+                  xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI"
+                  xmlns:dc="http://www.omg.org/spec/DD/20100524/DC"
+                  xmlns:di="http://www.omg.org/spec/DD/20100524/DI"
+                  xmlns:tw="urn:twitter:bpmn"
+                  id="registration_definitions" targetNamespace="urn:twitter:processes">
+  <bpmn:error id="step_failed" name="Step failed" errorCode="STEP_FAILED" />
+  <bpmn:process id="registration" name="User registration" isExecutable="true">
+    <bpmn:startEvent id="start" name="Sign-up submitted">
+      <bpmn:outgoing>to_create_credentials</bpmn:outgoing>
+    </bpmn:startEvent>
+
+    <bpmn:serviceTask id="create_credentials" name="Create login">
+      <bpmn:extensionElements>
+        <tw:call service="auth" method="POST" path="/internal/credentials" fields="user_id username email password" />
+      </bpmn:extensionElements>
+      <bpmn:incoming>to_create_credentials</bpmn:incoming>
+      <bpmn:outgoing>to_create_profile</bpmn:outgoing>
+    </bpmn:serviceTask>
+    <bpmn:boundaryEvent id="create_credentials_failed" attachedToRef="create_credentials">
+      <bpmn:outgoing>create_credentials_error</bpmn:outgoing>
+      <bpmn:errorEventDefinition id="create_credentials_failed_def" errorRef="step_failed" />
+    </bpmn:boundaryEvent>
+    <bpmn:boundaryEvent id="create_credentials_undo" attachedToRef="create_credentials">
+      <bpmn:compensateEventDefinition id="create_credentials_undo_def" />
+    </bpmn:boundaryEvent>
+    <bpmn:serviceTask id="delete_credentials" name="Delete login" isForCompensation="true">
+      <bpmn:extensionElements>
+        <tw:call service="auth" method="DELETE" path="/internal/credentials/{user_id}" />
+      </bpmn:extensionElements>
+    </bpmn:serviceTask>
+
+    <bpmn:serviceTask id="create_profile" name="Create profile">
+      <bpmn:extensionElements>
+        <tw:call service="user" method="POST" path="/internal/users" fields="user_id username display_name" />
+      </bpmn:extensionElements>
+      <bpmn:incoming>to_create_profile</bpmn:incoming>
+      <bpmn:outgoing>to_init_timeline</bpmn:outgoing>
+    </bpmn:serviceTask>
+    <bpmn:boundaryEvent id="create_profile_failed" attachedToRef="create_profile">
+      <bpmn:outgoing>create_profile_error</bpmn:outgoing>
+      <bpmn:errorEventDefinition id="create_profile_failed_def" errorRef="step_failed" />
+    </bpmn:boundaryEvent>
+    <bpmn:boundaryEvent id="create_profile_undo" attachedToRef="create_profile">
+      <bpmn:compensateEventDefinition id="create_profile_undo_def" />
+    </bpmn:boundaryEvent>
+    <bpmn:serviceTask id="delete_profile" name="Delete profile" isForCompensation="true">
+      <bpmn:extensionElements>
+        <tw:call service="user" method="DELETE" path="/internal/users/{user_id}" />
+      </bpmn:extensionElements>
+    </bpmn:serviceTask>
+
+    <bpmn:serviceTask id="init_timeline" name="Prepare timeline">
+      <bpmn:extensionElements>
+        <tw:call service="timeline" method="POST" path="/internal/timelines" fields="user_id" />
+      </bpmn:extensionElements>
+      <bpmn:incoming>to_init_timeline</bpmn:incoming>
+      <bpmn:outgoing>to_send_welcome</bpmn:outgoing>
+    </bpmn:serviceTask>
+    <bpmn:boundaryEvent id="init_timeline_failed" attachedToRef="init_timeline">
+      <bpmn:outgoing>init_timeline_error</bpmn:outgoing>
+      <bpmn:errorEventDefinition id="init_timeline_failed_def" errorRef="step_failed" />
+    </bpmn:boundaryEvent>
+    <bpmn:boundaryEvent id="init_timeline_undo" attachedToRef="init_timeline">
+      <bpmn:compensateEventDefinition id="init_timeline_undo_def" />
+    </bpmn:boundaryEvent>
+    <bpmn:serviceTask id="drop_timeline" name="Delete timeline" isForCompensation="true">
+      <bpmn:extensionElements>
+        <tw:call service="timeline" method="DELETE" path="/internal/timelines/{user_id}" />
+      </bpmn:extensionElements>
+    </bpmn:serviceTask>
+
+    <bpmn:serviceTask id="send_welcome" name="Send welcome">
+      <bpmn:extensionElements>
+        <tw:call service="notification" method="POST" path="/internal/notifications/welcome" fields="user_id username" attempts="3" />
+      </bpmn:extensionElements>
+      <bpmn:incoming>to_send_welcome</bpmn:incoming>
+      <bpmn:outgoing>to_registered</bpmn:outgoing>
+    </bpmn:serviceTask>
+    <bpmn:boundaryEvent id="send_welcome_failed" attachedToRef="send_welcome">
+      <bpmn:outgoing>send_welcome_error</bpmn:outgoing>
+      <bpmn:errorEventDefinition id="send_welcome_failed_def" errorRef="step_failed" />
+    </bpmn:boundaryEvent>
+
+    <bpmn:endEvent id="registered" name="Registered">
+      <bpmn:incoming>to_registered</bpmn:incoming>
+      <bpmn:incoming>send_welcome_error</bpmn:incoming>
+    </bpmn:endEvent>
+
+    <!-- Triggers the undo task of every step that completed, newest first. -->
+    <bpmn:intermediateThrowEvent id="undo" name="Undo completed steps">
+      <bpmn:incoming>create_credentials_error</bpmn:incoming>
+      <bpmn:incoming>create_profile_error</bpmn:incoming>
+      <bpmn:incoming>init_timeline_error</bpmn:incoming>
+      <bpmn:outgoing>to_rejected</bpmn:outgoing>
+      <bpmn:compensateEventDefinition id="undo_def" />
+    </bpmn:intermediateThrowEvent>
+    <bpmn:endEvent id="rejected" name="Rejected">
+      <bpmn:incoming>to_rejected</bpmn:incoming>
+    </bpmn:endEvent>
+
+    <bpmn:sequenceFlow id="to_create_credentials" sourceRef="start" targetRef="create_credentials" />
+    <bpmn:sequenceFlow id="create_credentials_error" sourceRef="create_credentials_failed" targetRef="undo" />
+    <bpmn:sequenceFlow id="to_create_profile" sourceRef="create_credentials" targetRef="create_profile" />
+    <bpmn:sequenceFlow id="create_profile_error" sourceRef="create_profile_failed" targetRef="undo" />
+    <bpmn:sequenceFlow id="to_init_timeline" sourceRef="create_profile" targetRef="init_timeline" />
+    <bpmn:sequenceFlow id="init_timeline_error" sourceRef="init_timeline_failed" targetRef="undo" />
+    <bpmn:sequenceFlow id="to_send_welcome" sourceRef="init_timeline" targetRef="send_welcome" />
+    <bpmn:sequenceFlow id="send_welcome_error" sourceRef="send_welcome_failed" targetRef="registered" />
+    <bpmn:sequenceFlow id="to_registered" sourceRef="send_welcome" targetRef="registered" />
+    <bpmn:sequenceFlow id="to_rejected" sourceRef="undo" targetRef="rejected" />
+
+    <bpmn:association id="create_credentials_undo_by" associationDirection="One" sourceRef="create_credentials_undo" targetRef="delete_credentials" />
+    <bpmn:association id="create_profile_undo_by" associationDirection="One" sourceRef="create_profile_undo" targetRef="delete_profile" />
+    <bpmn:association id="init_timeline_undo_by" associationDirection="One" sourceRef="init_timeline_undo" targetRef="drop_timeline" />
+  </bpmn:process>
+
+  <bpmndi:BPMNDiagram id="registration_diagram">
+    <bpmndi:BPMNPlane id="registration_plane" bpmnElement="registration">
+      <bpmndi:BPMNShape id="start_shape" bpmnElement="start">
+        <dc:Bounds x="52" y="182" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="30" y="225" width="80" height="28" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="to_create_credentials_edge" bpmnElement="to_create_credentials">
+        <di:waypoint x="88" y="200" />
+        <di:waypoint x="140" y="200" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNShape id="create_credentials_shape" bpmnElement="create_credentials">
+        <dc:Bounds x="140" y="160" width="120" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="create_credentials_failed_shape" bpmnElement="create_credentials_failed">
+        <dc:Bounds x="152" y="222" width="36" height="36" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="to_create_profile_edge" bpmnElement="to_create_profile">
+        <di:waypoint x="260" y="200" />
+        <di:waypoint x="340" y="200" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNShape id="create_credentials_undo_shape" bpmnElement="create_credentials_undo">
+        <dc:Bounds x="212" y="142" width="36" height="36" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="delete_credentials_shape" bpmnElement="delete_credentials">
+        <dc:Bounds x="170" y="30" width="120" height="70" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="create_credentials_undo_by_edge" bpmnElement="create_credentials_undo_by">
+        <di:waypoint x="230" y="142" />
+        <di:waypoint x="230" y="100" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="create_credentials_error_edge" bpmnElement="create_credentials_error">
+        <di:waypoint x="170" y="258" />
+        <di:waypoint x="170" y="340" />
+        <di:waypoint x="672" y="340" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNShape id="create_profile_shape" bpmnElement="create_profile">
+        <dc:Bounds x="340" y="160" width="120" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="create_profile_failed_shape" bpmnElement="create_profile_failed">
+        <dc:Bounds x="352" y="222" width="36" height="36" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="to_init_timeline_edge" bpmnElement="to_init_timeline">
+        <di:waypoint x="460" y="200" />
+        <di:waypoint x="540" y="200" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNShape id="create_profile_undo_shape" bpmnElement="create_profile_undo">
+        <dc:Bounds x="412" y="142" width="36" height="36" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="delete_profile_shape" bpmnElement="delete_profile">
+        <dc:Bounds x="370" y="30" width="120" height="70" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="create_profile_undo_by_edge" bpmnElement="create_profile_undo_by">
+        <di:waypoint x="430" y="142" />
+        <di:waypoint x="430" y="100" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="create_profile_error_edge" bpmnElement="create_profile_error">
+        <di:waypoint x="370" y="258" />
+        <di:waypoint x="370" y="340" />
+        <di:waypoint x="672" y="340" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNShape id="init_timeline_shape" bpmnElement="init_timeline">
+        <dc:Bounds x="540" y="160" width="120" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="init_timeline_failed_shape" bpmnElement="init_timeline_failed">
+        <dc:Bounds x="552" y="222" width="36" height="36" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="to_send_welcome_edge" bpmnElement="to_send_welcome">
+        <di:waypoint x="660" y="200" />
+        <di:waypoint x="740" y="200" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNShape id="init_timeline_undo_shape" bpmnElement="init_timeline_undo">
+        <dc:Bounds x="612" y="142" width="36" height="36" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="drop_timeline_shape" bpmnElement="drop_timeline">
+        <dc:Bounds x="570" y="30" width="120" height="70" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="init_timeline_undo_by_edge" bpmnElement="init_timeline_undo_by">
+        <di:waypoint x="630" y="142" />
+        <di:waypoint x="630" y="100" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="init_timeline_error_edge" bpmnElement="init_timeline_error">
+        <di:waypoint x="570" y="258" />
+        <di:waypoint x="570" y="340" />
+        <di:waypoint x="672" y="340" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNShape id="send_welcome_shape" bpmnElement="send_welcome">
+        <dc:Bounds x="740" y="160" width="120" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="send_welcome_failed_shape" bpmnElement="send_welcome_failed">
+        <dc:Bounds x="752" y="222" width="36" height="36" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="to_registered_edge" bpmnElement="to_registered">
+        <di:waypoint x="860" y="200" />
+        <di:waypoint x="932" y="200" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="send_welcome_error_edge" bpmnElement="send_welcome_error">
+        <di:waypoint x="770" y="258" />
+        <di:waypoint x="770" y="290" />
+        <di:waypoint x="950" y="290" />
+        <di:waypoint x="950" y="218" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNShape id="registered_shape" bpmnElement="registered">
+        <dc:Bounds x="932" y="182" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="915" y="160" width="70" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="undo_shape" bpmnElement="undo">
+        <dc:Bounds x="672" y="322" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="640" y="365" width="100" height="28" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="to_rejected_edge" bpmnElement="to_rejected">
+        <di:waypoint x="708" y="340" />
+        <di:waypoint x="782" y="340" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNShape id="rejected_shape" bpmnElement="rejected">
+        <dc:Bounds x="782" y="322" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="770" y="365" width="60" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+    </bpmndi:BPMNPlane>
+  </bpmndi:BPMNDiagram>
+</bpmn:definitions>

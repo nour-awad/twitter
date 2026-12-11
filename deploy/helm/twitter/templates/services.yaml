@@ -70,6 +70,9 @@ spec:
             {{- if eq $name "auth-service" }}
             - { name: SERVICE_CLIENTS_JSON, valueFrom: { secretKeyRef: { name: {{ $root.Values.global.secretName }}, key: service-clients-json, optional: true } } }
             {{- end }}
+            {{- if eq $name "esb-service" }}
+            - { name: PUBLIC_URL, value: "https://{{ $root.Values.istio.host }}" }
+            {{- end }}
             {{- if eq $name "ai-agent-service" }}
             - { name: ANTHROPIC_API_KEY, valueFrom: { secretKeyRef: { name: {{ $root.Values.global.secretName }}, key: anthropic-api-key, optional: true } } }
             {{- end }}

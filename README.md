@@ -1,11 +1,14 @@
 # Twitter — a Service-Oriented Software Engineering reference system
 
-A Twitter clone built as **11 FastAPI microservices + 1 serverless function**. It is designed so that each of the
+A Twitter clone built as **12 FastAPI services + 1 serverless function**, with a web app. It is designed so that each of the
 14 SOSE course topics (SOA → microservices → APIs → events → distributed data → coordination → service mesh →
 cloud → resilience → observability → security → adaptation → AI-native services) appears in **running,
 tested code**.
 
-* **3 API styles:** REST (FastAPI/OpenAPI), **gRPC** (contract-first `.proto`, unary + batch + server-streaming), **GraphQL**
+* **Web app:** sign up, tweet, reply, like, retweet, follow, search and live notifications, plus pages that show the sign-up process and the SOA comparison
+* **Classic SOA next to microservices:** a **SOAP/WSDL** service and a small **ESB** in front of the same services, so both styles can be compared
+* **BPM:** the sign-up process is a **BPMN 2.0** file that the orchestrator reads and runs
+* **3 modern API styles:** REST (FastAPI/OpenAPI), **gRPC** (contract-first `.proto`, unary + batch + server-streaming), **GraphQL**
 * **Event-driven:** CloudEvents on **Kafka** (or the in-memory bus or **Dapr** pub/sub), transactional outbox, idempotent consumers, DLQ
 * **Distributed data:** database-per-service, **Saga** (orchestrated, with compensation and crash recovery), **CQRS**, **Event Sourcing**
 * **Cloud-native:** Docker, Kubernetes Helm chart, **Istio** (mTLS, authorization, retries, outlier detection, canary), **KEDA**, **Dapr**, **Knative** function
@@ -20,9 +23,12 @@ tested code**.
 
 ```mermaid
 flowchart LR
-  client([Web / mobile / AI agent]) -->|REST · GraphQL · MCP| GW[api-gateway<br/>routing · GraphQL · BFF<br/>rate limit · MAPE-K]
+  client([Web app / AI agent]) -->|REST · GraphQL · MCP| GW[api-gateway<br/>web app · routing · GraphQL · BFF<br/>rate limit · MAPE-K]
+  legacy([SOAP client]) -->|SOAP / WSDL| GW
+  GW --> ESB[esb-service<br/>classic SOA]
+  ESB --> AUTH & USER & TWEET & ENG & SAGA
   GW --> AUTH[auth-service<br/>JWT · JWKS]
-  GW --> SAGA[saga-orchestrator]
+  GW --> SAGA[saga-orchestrator<br/>BPMN engine]
   GW --> USER[user-service<br/>REST + gRPC]
   GW --> TWEET[tweet-service]
   GW --> TL[timeline-service<br/>CQRS read model]
@@ -47,7 +53,7 @@ flowchart LR
 
 | Service | Port | Owns | Talks via | Course topics shown |
 |---|---|---|---|---|
-| `api-gateway` | 8000 | — | REST proxy, GraphQL, gRPC client | 2, 3, 10, 12, 13 |
+| `api-gateway` | 8000 | the web app's files | REST proxy, BFF, GraphQL, gRPC client | 2, 3, 10, 12, 13 |
 | `auth-service` | 8001 | credentials, signing keys | REST, events | 12 |
 | `user-service` | 8002 / gRPC 50051 | profiles, follow graph | REST, **gRPC**, outbox | 3, 5 |
 | `tweet-service` | 8003 | tweets | REST v1+v2, gRPC client, outbox | 3, 5, 9, 10 |
@@ -55,10 +61,11 @@ flowchart LR
 | `engagement-service` | 8005 | likes/retweets **event store** | REST, outbox | 6 |
 | `notification-service` | 8006 | notifications | events in, REST, SSE | 4, 7 |
 | `search-service` | 8007 | in-memory index (rebuilt from the log) | events in, REST | 4, 6 |
-| `saga-orchestrator` | 8008 | saga log | REST (orchestration) | 5, 6, 7, 10 |
+| `saga-orchestrator` | 8008 | BPMN models, saga log | REST (orchestration) | 5, 6, 7, 10 |
 | `aiops-service` | 8009 | anomaly history | scrapes `/metrics`, events | 11 |
 | `ai-agent-service` | 8010 | — | **MCP**, Claude API, events | 14 |
 | `content-filter` | 8011 | — | serverless function (Knative) | 9 |
+| `esb-service` | 8012 | WSDL contract | **SOAP** in, REST out | 1, 2 |
 
 `libs/common` (`twitter_common`) is the **microservice chassis**: events, event bus, outbox/inbox, resilience,
 observability and security. It contains no business logic.
@@ -71,13 +78,13 @@ What you need depends on how you run the system. Option A is enough for developm
 
 | To… | You need |
 |---|---|
-| **Run everything locally** (Option A), run the demo and the tests | **Python 3.12** (3.11 is the minimum, but the project is developed and tested on 3.12), `pip`, `git`, and about 300 MB of free disk for the virtual environment. No Docker, database or Kafka needed. |
+| **Run everything locally** (Option A), run the demo and the tests | **Python 3.12** (3.11 is the minimum, but the project is developed and tested on 3.12), `pip`, `git`, and about 300 MB of free disk for the virtual environment. No Docker, database, Kafka or Node.js needed. A current browser (Chrome, Edge, Firefox or Safari) for the web app. |
 | **Run the production-like stack** (Option B) | **Docker Desktop** (or Docker Engine) with **Docker Compose v2**, with at least 4 GB of memory assigned to Docker |
 | **Deploy to Kubernetes** (Option C) | A cluster (kind, minikube, Docker Desktop k8s or a cloud cluster), `kubectl`, **Helm 3**. Optional add-ons the chart can use: **Istio** (mesh, mTLS), **KEDA** (Kafka-lag autoscaling), **Knative Serving** (the serverless function), **Dapr** (`--set dapr.enabled=true`) |
 | **Use Claude-powered AI features** | An Anthropic API key in `ANTHROPIC_API_KEY`. It's optional: without it the AI endpoints use deterministic fallbacks. |
 | **Change the gRPC contract** | `grpcio-tools` (already in `requirements-dev.txt`) for `make proto`; [`buf`](https://buf.build/docs/installation) for `buf lint` / `buf breaking` |
 
-**Free ports.** Option A uses ports 8000–8011 (HTTP) and 8051 (gRPC). If they are taken, set `DEVSTACK_BASE_PORT=18000`
+**Free ports.** Option A uses ports 8000–8012 (HTTP) and 8051 (gRPC). If they are taken, set `DEVSTACK_BASE_PORT=18000`
 to shift them all. Option B also uses 3000, 8080, 9090, 16686, 19092 and 50051.
 
 **Python packages** are all installed by `requirements-dev.txt`:
@@ -113,8 +120,14 @@ python3.12 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
 Every service still runs as its own FastAPI app on its own port, and they still talk over real HTTP and gRPC.
 Only Kafka is swapped for an in-memory broker, and each service gets a private SQLite file in `./data`.
 
-* Swagger: http://localhost:8000/docs · GraphQL IDE: http://localhost:8000/graphql · MCP: http://localhost:8000/mcp
+* **Web app: http://localhost:8000**
+* Swagger: http://localhost:8000/docs · GraphQL IDE: http://localhost:8000/graphql · MCP: http://localhost:8000/mcp ·
+  WSDL: http://localhost:8000/soap/TwitterService?wsdl
 * Each service also has its own `/docs`, for example http://localhost:8003/docs
+
+**After a restart:** accounts and tweets are kept, but you have to sign in again. Search, trends and "Who to follow" start
+empty, because they are rebuilt from the event log and this option keeps that log in memory. With Kafka (Option B) the log is
+kept.
 
 In a second terminal, run the walkthrough that exercises every topic:
 
@@ -128,11 +141,12 @@ In a second terminal, run the walkthrough that exercises every topic:
 docker compose up --build
 ```
 
-This starts 12 service containers plus Kafka (Redpanda), Postgres (one database per service), Jaeger, Prometheus
+This starts 13 service containers plus Kafka (Redpanda), Postgres (one database per service), Jaeger, Prometheus
 and Grafana.
 
 | URL | What |
 |---|---|
+| http://localhost:8000 | Web app |
 | http://localhost:8000/docs | API gateway |
 | http://localhost:8080 | Redpanda console: watch the events flow through the topics |
 | http://localhost:16686 | Jaeger: one trace follows a request across HTTP, gRPC **and** Kafka |
@@ -159,6 +173,33 @@ Gateway. Pass `--set dapr.enabled=true` to route events through Dapr (`deploy/da
 
 ---
 
+## The web app
+
+Open http://localhost:8000 and create an account. To see live notifications, sign in as a second user in a private
+window and like the first user's tweet.
+
+| Page | What it shows |
+|---|---|
+| Home, Explore, Notifications, Profile | The Twitter features. "Under the hood" on the right lists each request and the service that answered it (wide screens only). |
+| Process | The BPMN diagram of the sign-up process, with the steps of each real sign-up marked on it as done, failed or undone |
+| Classic SOA | The same question asked over SOAP, REST and GraphQL, with sizes and times, and a form for sending your own SOAP messages |
+
+It is plain HTML, CSS and JavaScript in `services/api-gateway/api_gateway/web/`, so there is nothing to build.
+
+**See a sign-up being rolled back:** make timeline-service fail, try to create an account, then open the Process page.
+
+```bash
+curl -X PUT localhost:8004/internal/chaos -H 'content-type: application/json' -d '{"error_rate":1.0}'
+```
+
+Switch it back afterwards:
+
+```bash
+curl -X PUT localhost:8004/internal/chaos -H 'content-type: application/json' -d '{"error_rate":0}'
+```
+
+---
+
 ## Using the API
 
 ```bash
@@ -180,17 +221,18 @@ curl localhost:8000/api/v1/timelines/home -H "authorization: Bearer $TOKEN"
 
 | Method & path | Service |
 |---|---|
-| `POST /v1/register` · `GET /v1/sagas/{id}` | saga-orchestrator |
+| `POST /v1/register` · `GET /v1/sagas/{id}` · `GET /v1/processes` · `GET /v1/processes/{id}` · `/bpmn` | saga-orchestrator |
 | `POST /v1/auth/login` · `POST /v1/auth/token` · `GET /v1/auth/me` | auth |
 | `GET /v1/users/{id}` · `GET /v1/users/by-username/{u}` · `PATCH/DELETE /v1/users/me` · `POST/DELETE /v1/users/{id}/follow` | user |
 | `POST /v1/tweets` · `GET /v1/tweets/{id}` (deprecated) · `GET /v2/tweets/{id}` · `DELETE /v1/tweets/{id}` · `GET /v1/users/{id}/tweets` | tweet |
-| `POST/DELETE /v1/tweets/{id}/like` · `/retweet` · `GET /v1/tweets/{id}/engagement[?as_of_version=N]` · `/engagement/events` | engagement |
+| `POST/DELETE /v1/tweets/{id}/like` · `/retweet` · `GET /v1/tweets/{id}/engagement[?as_of_version=N]` · `/engagement/events` · `GET /v1/engagement?ids=` | engagement |
 | `GET /v1/timelines/home` · `GET /v1/timelines/users/{id}` · `GET /v1/timelines/adaptation` | timeline |
-| `GET /v1/notifications` · `GET /v1/notifications/stream?access_token=…` (SSE) | notification |
+| `GET /v1/notifications` · `GET /v1/notifications/stream` (SSE, with the `Authorization` header) | notification |
 | `GET /v1/search/tweets?q=` · `GET /v1/search/users?q=` · `GET /v1/trends` | search |
-| `GET /v1/bff/tweets/{id}` · `GET /v1/adaptation` · `GET /v1/gateway/upstreams` | gateway itself |
+| `GET /v1/bff/home` · `/bff/threads/{id}` · `/bff/profiles/{username}` · `/bff/search?q=` · `/bff/suggestions` · `/bff/tweets/{id}` · `GET /v1/adaptation` · `GET /v1/gateway/upstreams` | gateway itself |
 | `GET /v1/aiops/health` · `/anomalies` · `POST /v1/aiops/analyze` | aiops |
 | `POST /v1/ai/agent` · `/timeline-summary` · `/compose` · `GET /v1/ai/tools` | ai-agent |
+| `POST /soap/TwitterService` · `GET /soap/TwitterService?wsdl` (no `/api` prefix) · `GET /v1/esb/registry` · `/v1/esb/messages` | esb |
 
 </details>
 
@@ -199,6 +241,15 @@ curl localhost:8000/api/v1/timelines/home -H "authorization: Bearer $TOKEN"
 ```graphql
 query { homeTimeline(limit: 10) { text likeCount author { username followersCount } engagement { likedBy } } }
 mutation { postTweet(text: "from GraphQL #api") { id } }
+```
+
+**SOAP** (`POST /soap/TwitterService`; operations `RegisterUser`, `GetUserProfile`, `PostTweet` and `GetTweetDetails`):
+
+```bash
+curl -X POST localhost:8000/soap/TwitterService -H 'content-type: application/soap+xml' -d '
+<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope">
+  <soap:Body><GetUserProfile xmlns="urn:twitter:soa:v1"><username>alice</username></GetUserProfile></soap:Body>
+</soap:Envelope>'
 ```
 
 **MCP**: connect any MCP client (Claude Code, Claude Desktop, IDEs) to the Twitter tools:
@@ -219,13 +270,13 @@ discusses each one in depth (trade-offs and experiments to try).
 
 | Week | Topic | Implementation |
 |---|---|---|
-| 1 | Evolution SOA → Microservices → Cloud-Native | [`docs/architecture.md`](docs/architecture.md) compares the same system as an ESB-style SOA, as microservices and as cloud-native; the three run modes (devstack → compose → k8s) mirror that evolution |
-| 2 | Microservice principles, patterns & anti-patterns | Database per service, API gateway, BFF, chassis (`twitter_common/service.py`), strangler-ready routing table; anti-patterns avoided are listed in `docs/architecture.md` |
+| 1 | Evolution SOA → Microservices → Cloud-Native | `esb_service/` is a working classic SOA (SOAP, WSDL, WS-Security login, ESB) over the same services; [`docs/architecture.md`](docs/architecture.md) compares it with microservices and cloud-native; the three run modes (devstack → compose → k8s) mirror that evolution |
+| 2 | Microservice principles, patterns & anti-patterns | Database per service, API gateway, BFF (`api_gateway/bff.py`, one request per screen of the web app), chassis (`twitter_common/service.py`), strangler-ready routing table; anti-patterns avoided are listed in `docs/architecture.md` |
 | 3 | REST, GraphQL, gRPC & contract-first | `proto/…/user.proto` (source of truth, `buf` lint/breaking), `contracts/openapi/*.json`, `contracts/asyncapi.yaml`, `/v1` vs `/v2` tweets with `Deprecation`/`Sunset` headers, `api_gateway/graphql_api.py` |
 | 4 | Event-driven architecture | `twitter_common/events.py` (CloudEvents contracts), `bus.py` (Kafka / in-memory / Dapr), consumers in timeline, notification, search, engagement and auth |
 | 5 | Distributed transactions & consistency | `twitter_common/outbox.py` (transactional outbox, idempotent inbox), at-least-once delivery with DLQ, eventual consistency in read models |
 | 6 | Saga, CQRS, Event Sourcing | `saga_orchestrator/main.py`, `timeline_service/main.py` (CQRS), `engagement_service/main.py` (event store, snapshots, temporal queries, optimistic concurrency), search index replayed from the log |
-| 7 | Orchestration vs choreography | Registration = **orchestrated** saga; account deletion, notifications and moderation = **choreographed** via events |
+| 7 | Orchestration vs choreography & BPM | Registration = **orchestrated** saga, modelled in BPMN 2.0 (`processes/registration.bpmn`) and executed by the engine in `saga_orchestrator/` (`bpmn.py`, `main.py`); account deletion, notifications and moderation = **choreographed** via events |
 | 8 | Service mesh | `deploy/helm/twitter/templates/istio.yaml`; `RESILIENCE_MODE=app\|mesh` switches retries between application and sidecar |
 | 9 | Cloud-native: containers, Kubernetes, serverless, Dapr | `deploy/docker/Dockerfile`, `docker-compose.yml`, Helm chart, KEDA, `functions/content-filter` + Knative, `deploy/dapr/` + `DaprEventBus` |
 | 10 | Resilience & self-healing | `twitter_common/resilience.py` (timeout, retry with jitter, circuit breaker, bulkhead, supervisor), fallbacks in tweet-service and the BFF, probes, saga crash recovery, `PUT /internal/chaos` |
@@ -242,7 +293,7 @@ discusses each one in depth (trade-offs and experiments to try).
 .venv/bin/python -m pytest -q
 ```
 
-16 tests. The end-to-end tests boot all 12 services in-process and cover:
+29 tests. The end-to-end tests boot all 12 services and the function in-process and cover:
 
 * the full user journey from `scripts/demo.py`
 * saga compensation when a later step fails
@@ -251,8 +302,13 @@ discusses each one in depth (trade-offs and experiments to try).
 * choreographed account deletion across services
 * the gateway circuit breaker opening under injected chaos while other features keep working
 * MCP tool discovery and invocation
+* the web app's files and the endpoints behind its screens, including live notifications
+* SOAP operations, faults and the WSDL
+* the BPMN engine: it follows the model, rejects elements it does not support, and recovers after a crash
 
-Other useful commands: `make lint`, `make contracts` (regenerate OpenAPI/AsyncAPI) and `make proto` (regenerate the
+The tests do not click through the web app in a browser.
+
+Other useful commands: `make lint`, `make contracts` (regenerate OpenAPI/AsyncAPI/WSDL) and `make proto` (regenerate the
 gRPC stubs).
 
 ### Chaos experiments
@@ -277,8 +333,11 @@ Use `{"latency_ms": 1500}` to slow a service down instead, and watch `GET /api/v
 libs/common/twitter_common/   chassis: events, bus, outbox, resilience, observability, security
 libs/common/twitter_protos/   generated gRPC stubs
 proto/                        gRPC contracts (source of truth)
-contracts/                    exported OpenAPI + AsyncAPI documents
+contracts/                    exported OpenAPI, AsyncAPI and WSDL documents
 services/<name>/              one deployable unit per service
+  api-gateway/api_gateway/web/              the web app
+  esb-service/esb_service/contracts/        the WSDL contract
+  saga-orchestrator/…/processes/            the BPMN process models
 functions/content-filter/     serverless function
 deploy/                       Dockerfile, Helm chart (Istio, KEDA, NetworkPolicy), Dapr, Knative, Prometheus, Grafana
 scripts/                      devstack (one-process runner), demo walkthrough, contract export
@@ -294,6 +353,7 @@ docs/                         architecture and course-topic write-ups
 | `KAFKA_BOOTSTRAP_SERVERS` | `localhost:9092` | Kafka brokers |
 | `<SERVICE>_DATABASE_URL` | SQLite in `DATA_DIR` | e.g. `TWEET_DATABASE_URL=postgresql+asyncpg://…` |
 | `<SERVICE>_SERVICE_URL` | `http://localhost:80xx` | service discovery (DNS names in Docker/k8s) |
+| `PUBLIC_URL` | `http://localhost:8000` | the address written into the WSDL |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | unset (tracing off) | e.g. `http://jaeger:4318` |
 | `RESILIENCE_MODE` | `app` | `mesh` disables app-level retries when Istio retries |
 | `CHAOS_ENABLED` / `CHAOS_ERROR_RATE` / `CHAOS_LATENCY_MS` | `true` / `0` / `0` | fault injection |

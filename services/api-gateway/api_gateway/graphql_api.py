@@ -67,7 +67,7 @@ class Tweet:
     def from_rest(cls, d: dict[str, Any]) -> "Tweet":
         return cls(id=d.get("id") or d["tweet_id"], text=d["text"], author_id=d["author_id"],
                    author_username=d["author_username"], hashtags=d.get("hashtags", []),
-                   reply_to=d.get("reply_to"), created_at=d["created_at"],
+                   reply_to=d.get("reply_to"), created_at=datetime.fromisoformat(d["created_at"]),
                    like_count=d.get("like_count", d.get("likes", 0)),
                    retweet_count=d.get("retweet_count", d.get("retweets", 0)))
 

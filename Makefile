@@ -1,6 +1,6 @@
 PY ?= .venv/bin/python
 SERVICES := api-gateway auth-service user-service tweet-service timeline-service engagement-service \
-            notification-service search-service saga-orchestrator aiops-service ai-agent-service
+            notification-service search-service saga-orchestrator aiops-service ai-agent-service esb-service
 
 .PHONY: install dev demo test lint proto contracts up down logs k8s-render
 
@@ -25,7 +25,7 @@ proto:              ## regenerate gRPC stubs from the .proto contract
 	$(PY) -m grpc_tools.protoc -I proto --python_out=libs/common --pyi_out=libs/common \
 	  --grpc_python_out=libs/common proto/twitter_protos/user/v1/user.proto
 
-contracts:          ## export OpenAPI + AsyncAPI documents into contracts/
+contracts:          ## export OpenAPI, AsyncAPI + WSDL documents into contracts/
 	$(PY) scripts/export_contracts.py
 
 up:                 ## production-like stack: Kafka, Postgres, Jaeger, Prometheus, Grafana

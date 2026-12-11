@@ -49,6 +49,7 @@ jobs:
           - { name: saga-orchestrator, dir: services/saga-orchestrator, module: "saga_orchestrator.main:app" }
           - { name: aiops-service, dir: services/aiops-service, module: "aiops_service.main:app" }
           - { name: ai-agent-service, dir: services/ai-agent-service, module: "ai_agent_service.main:app" }
+          - { name: esb-service, dir: services/esb-service, module: "esb_service.main:app" }
           - { name: content-filter, dir: functions/content-filter, module: "handler:app" }
     steps:
       - uses: actions/checkout@v4

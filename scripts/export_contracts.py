@@ -3,6 +3,7 @@
 
   contracts/openapi/<service>.json   REST contracts (OpenAPI 3)
   contracts/asyncapi.yaml            event contracts (AsyncAPI 3) built from the pydantic event models
+  contracts/soap/TwitterService.wsdl SOAP contract (copy; the source is in services/esb-service)
   proto/                             gRPC contracts (hand-written source of truth)
 
 CI fails if these files are out of date (`git diff --exit-code contracts/`), so
@@ -13,6 +14,7 @@ from __future__ import annotations
 
 import importlib
 import json
+import shutil
 import sys
 import tempfile
 from pathlib import Path
@@ -73,8 +75,15 @@ def export_asyncapi() -> None:
     (ROOT / "contracts" / "asyncapi.yaml").write_text(yaml.safe_dump(doc, sort_keys=False))
 
 
+def export_wsdl() -> None:
+    out = ROOT / "contracts" / "soap"
+    out.mkdir(parents=True, exist_ok=True)
+    shutil.copy(ROOT / "services/esb-service/esb_service/contracts/TwitterService.wsdl", out)
+
+
 if __name__ == "__main__":
     _ = EventTypes
     export_openapi()
     export_asyncapi()
+    export_wsdl()
     print("contracts exported to", ROOT / "contracts")

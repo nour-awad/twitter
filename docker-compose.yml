@@ -1,8 +1,9 @@
 # Production-like local topology:
-#   12 containers for the services + Kafka (Redpanda) + Postgres + Jaeger + Prometheus + Grafana.
+#   13 containers for the services + Kafka (Redpanda) + Postgres + Jaeger + Prometheus + Grafana.
 #
 #   docker compose up --build
-#   open http://localhost:8000/docs      (API gateway / Swagger)
+#   open http://localhost:8000           (web app)
+#        http://localhost:8000/docs      (API gateway / Swagger)
 #        http://localhost:8000/graphql   (GraphQL IDE)
 #        http://localhost:8080           (Redpanda console: browse the event topics)
 #        http://localhost:16686          (Jaeger: distributed traces)
@@ -33,6 +34,7 @@ x-service: &service
     SAGA_SERVICE_URL: http://saga-orchestrator:8000
     AIOPS_SERVICE_URL: http://aiops-service:8000
     AI_AGENT_SERVICE_URL: http://ai-agent-service:8000
+    ESB_SERVICE_URL: http://esb-service:8000
     GATEWAY_SERVICE_URL: http://api-gateway:8000
     USER_GRPC_TARGET: user-service:50051
     CONTENT_FILTER_URL: http://content-filter:8000
@@ -104,6 +106,13 @@ services:
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       AI_MODERATION_LLM: ${AI_MODERATION_LLM:-false}
     ports: ["8010:8000"]
+
+  # classic SOA: SOAP + WSDL in front of the same services
+  esb-service:
+    <<: *service
+    build: { <<: *build, args: { SERVICE_DIR: services/esb-service, APP_MODULE: "esb_service.main:app" } }
+    environment: { <<: *env, PUBLIC_URL: "http://localhost:8000" }  # the address written into the WSDL
+    ports: ["8012:8000"]
 
   # serverless function (Knative in k8s; a plain container here)
   content-filter:

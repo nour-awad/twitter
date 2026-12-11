@@ -53,5 +53,6 @@ SEARCH_URL = lambda: service_url("SEARCH", 8007)  # noqa: E731
 SAGA_URL = lambda: service_url("SAGA", 8008)  # noqa: E731
 AIOPS_URL = lambda: service_url("AIOPS", 8009)  # noqa: E731
 AI_AGENT_URL = lambda: service_url("AI_AGENT", 8010)  # noqa: E731
+ESB_URL = lambda: service_url("ESB", 8012)  # noqa: E731
 GATEWAY_URL = lambda: service_url("GATEWAY", 8000)  # noqa: E731
 USER_GRPC_TARGET = lambda: os.getenv("USER_GRPC_TARGET", "localhost:50051")  # noqa: E731

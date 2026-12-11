@@ -358,6 +358,61 @@
         }
       }
     },
+    "/v1/engagement": {
+      "get": {
+        "tags": [
+          "engagement"
+        ],
+        "summary": "Batch Engagement",
+        "description": "Counts for many tweets in one call, plus whether the caller liked or retweeted each one.",
+        "operationId": "batch_engagement_v1_engagement_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "ids",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "comma separated tweet ids",
+              "title": "Ids"
+            },
+            "description": "comma separated tweet ids"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "object",
+                    "additionalProperties": true
+                  },
+                  "title": "Response Batch Engagement V1 Engagement Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/tweets/{tweet_id}/engagement/events": {
       "get": {
         "tags": [

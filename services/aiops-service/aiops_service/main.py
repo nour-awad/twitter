@@ -41,10 +41,11 @@ SERVICE = "aiops-service"
 # Static service topology (in production: derived from distributed traces).
 DEPENDS_ON: dict[str, list[str]] = {
     "api-gateway": ["auth-service", "user-service", "tweet-service", "timeline-service", "engagement-service",
-                    "notification-service", "search-service", "saga-orchestrator", "ai-agent-service"],
+                    "notification-service", "search-service", "saga-orchestrator", "ai-agent-service", "esb-service"],
     "tweet-service": ["user-service", "auth-service"],
     "saga-orchestrator": ["auth-service", "user-service", "timeline-service", "notification-service"],
     "ai-agent-service": ["api-gateway"],
+    "esb-service": ["auth-service", "user-service", "tweet-service", "engagement-service", "saga-orchestrator"],
     "user-service": ["auth-service"],
     "timeline-service": ["auth-service"],
     "engagement-service": ["auth-service"],
@@ -68,7 +69,7 @@ def default_targets() -> dict[str, str]:
             "tweet-service": config.TWEET_URL(), "timeline-service": config.TIMELINE_URL(),
             "engagement-service": config.ENGAGEMENT_URL(), "notification-service": config.NOTIFICATION_URL(),
             "search-service": config.SEARCH_URL(), "saga-orchestrator": config.SAGA_URL(),
-            "ai-agent-service": config.AI_AGENT_URL()}
+            "ai-agent-service": config.AI_AGENT_URL(), "esb-service": config.ESB_URL()}
 
 
 @dataclass

@@ -21,3 +21,4 @@ scrape_configs:
           - saga-orchestrator:8000
           - aiops-service:8000
           - ai-agent-service:8000
+          - esb-service:8000

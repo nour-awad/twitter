@@ -6,19 +6,27 @@ Each section gives the research question, how this system answers it, where to l
 
 ## Week 1 · Evolution of service-oriented software engineering
 **Why did SOA evolve, and what problems does each generation solve?**
-See `docs/architecture.md §1`. The repo runs in three modes that mirror the evolution: one process
+See `docs/architecture.md §1`. Both generations run here, over the same services:
+* **Classic SOA** (`services/esb-service`): SOAP 1.2, a WSDL contract, WS-Security login, and a small Enterprise Service
+  Bus that validates, routes by content, transforms JSON to XML and orchestrates. `GET /api/v1/esb/messages` shows
+  the steps it took for each message.
+* **Microservices:** the same operations over REST and GraphQL.
+
+Try it: open "Classic SOA" in the web app and select "Run all three".
+
+The repo also runs in three modes that mirror the later evolution: one process
 (`scripts/devstack.py`), containers (`docker-compose.yml`), and cloud-native (`deploy/helm`, Istio, KEDA, Knative,
 Dapr). The code is identical in all three. Only configuration changes (`EVENT_BUS`, `*_DATABASE_URL`,
 `RESILIENCE_MODE`), which is the twelve-factor principle that made cloud-native possible.
 
 ## Week 2 · Microservice architecture: principles, patterns, anti-patterns
 **When do microservices improve a system, and when do they make it worse?**
-* Patterns: database per service, API gateway, BFF (`GET /api/v1/bff/tweets/{id}`), service chassis
+* Patterns: database per service, API gateway, BFF (`api_gateway/bff.py`: one request per screen of the web app), service chassis
   (`twitter_common/service.py`), health-check API, externalised config, and a routing table that would allow
   strangler-fig migration (`api_gateway/main.py: ROUTES`).
 * They improve things here because the read path (timeline/search) scales independently of the write path, and
   engagement needs an audit log that the rest of the system does not.
-* They make things worse in the price we pay: eventual consistency, 12 deployables, the need for tracing. For a
+* They make things worse in the price we pay: eventual consistency, 13 deployables, the need for tracing. For a
   hobby-sized Twitter, a modular monolith would be cheaper; see the anti-pattern table in `architecture.md §4`.
 
 ## Week 3 · API engineering & service contracts
@@ -59,8 +67,8 @@ Code: `twitter_common/events.py`, `twitter_common/bus.py`.
 ## Week 6 · Saga, CQRS and Event Sourcing
 **How do modern patterns solve transaction and state-management problems?**
 * **Saga** (`saga_orchestrator/main.py`): 4 steps with compensations and a pivot (`send_welcome` is retriable,
-  never compensated). The saga log is persisted, and **recovery on start-up** compensates sagas interrupted by a
-  crash. `test_saga_compensates_when_a_later_step_fails` makes step 3 fail and asserts that steps 2 and 1 were
+  never compensated). The saga log is persisted, and **recovery on start-up** handles sagas interrupted by a
+  crash: it finishes them if only the welcome step is left, and otherwise undoes them. `test_saga_compensates_when_a_later_step_fails` makes step 3 fail and asserts that steps 2 and 1 were
   undone.
 * **CQRS** (`timeline_service`): the write model lives in tweet/user/engagement services and the read model is a
   denormalised projection fed by events. It also implements the hybrid push/pull fan-out.
@@ -80,8 +88,24 @@ Code: `twitter_common/events.py`, `twitter_common/bus.py`.
 | Failure handling | Explicit compensation order | Each consumer retries independently |
 | Best when | Ordered steps, must undo on failure, business wants a process view | Independent reactions, many consumers, extensibility |
 
-The saga log (`saga_instances`, `saga_steps`) is a minimal BPM process engine: process instances, step history,
-status, recovery.
+**BPM: the process is a model, not code.** `saga_orchestrator/processes/registration.bpmn` is a BPMN 2.0 file with the
+tasks, error events, compensation and diagram layout. The orchestrator parses it on start-up (`bpmn.py`) and runs it
+(`main.py`), so changing the order of the steps means changing the file. `test_the_bpmn_file_decides_what_runs` does
+exactly that.
+
+| BPM activity | Here |
+|---|---|
+| Model | `registration.bpmn`, also at `GET /api/v1/processes/registration/bpmn` |
+| Execute | The engine runs each service task as an HTTP call, with retries and compensation |
+| Monitor | The Process page in the web app, `GET /api/v1/processes` and `GET /api/v1/sagas/{id}` |
+
+**Limits:** this is a small engine, not Camunda. It supports service tasks, start and end events, error and compensation
+boundary events, and sequence flows. It has no gateways, timers, user tasks or parallel paths, and it refuses to
+start with a model that uses them. The HTTP call of each task is an extension element (`tw:call`), so another engine
+could read the model but would need its own connectors to run it.
+
+Try it: make timeline-service fail (`PUT localhost:8004/internal/chaos {"error_rate":1.0}`), sign up, and open the Process
+page to see which steps were undone.
 
 ## Week 8 · Service mesh
 **Should communication, security and observability be handled by the application or the infrastructure?**

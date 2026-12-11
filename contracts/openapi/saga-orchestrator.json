@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Saga Orchestrator",
-    "description": "Orchestrated sagas with persisted saga log, compensation and crash recovery.",
+    "description": "Runs BPMN 2.0 processes as sagas: persisted step log, compensation and crash recovery.",
     "version": "1.0.0"
   },
   "paths": {
@@ -244,6 +244,114 @@
                 }
               }
             }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/processes": {
+      "get": {
+        "tags": [
+          "processes"
+        ],
+        "summary": "List Processes",
+        "description": "Deployed process models, with how many instances ended in each state.",
+        "operationId": "list_processes_v1_processes_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "additionalProperties": true,
+                    "type": "object"
+                  },
+                  "type": "array",
+                  "title": "Response List Processes V1 Processes Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/processes/{process_id}": {
+      "get": {
+        "tags": [
+          "processes"
+        ],
+        "summary": "Get Process",
+        "description": "The model as a graph with its diagram layout, so a UI can draw it without a BPMN library.",
+        "operationId": "get_process_v1_processes__process_id__get",
+        "parameters": [
+          {
+            "name": "process_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Process Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Get Process V1 Processes  Process Id  Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/processes/{process_id}/bpmn": {
+      "get": {
+        "tags": [
+          "processes"
+        ],
+        "summary": "Get Bpmn",
+        "description": "The BPMN 2.0 XML that is being executed (opens in Camunda Modeler or bpmn.io).",
+        "operationId": "get_bpmn_v1_processes__process_id__bpmn_get",
+        "parameters": [
+          {
+            "name": "process_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Process Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
           },
           "422": {
             "description": "Validation Error",

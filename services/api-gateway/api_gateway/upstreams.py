@@ -65,6 +65,7 @@ def build_upstreams() -> dict[str, Upstream]:
         "saga": Upstream("saga", config.SAGA_URL(), timeout=30),
         "aiops": Upstream("aiops", config.AIOPS_URL()),
         "ai": Upstream("ai", config.AI_AGENT_URL(), timeout=300),
+        "esb": Upstream("esb", config.ESB_URL(), timeout=30),
     }
 
 

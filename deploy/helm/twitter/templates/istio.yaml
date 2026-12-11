@@ -74,6 +74,11 @@ metadata:
 spec:
   hosts: [{{ $name }}]
   http:
+    {{- if eq $name "notification-service" }}
+    - match: [{ uri: { prefix: /v1/notifications/stream } }]   # SSE: stays open, so no timeout
+      timeout: 0s
+      route: [{ destination: { host: {{ $name }} } }]
+    {{- end }}
     - timeout: 10s
       retries: { attempts: 3, perTryTimeout: 3s, retryOn: "connect-failure,refused-stream,unavailable,503" }
       route:

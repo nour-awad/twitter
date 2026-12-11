@@ -52,6 +52,11 @@ async def run(gateway: str = GATEWAY, verbose: bool = True) -> dict:
                                                      "password": "s3cret-pass"})
         out(f"Duplicate username -> HTTP {dup.status_code}, saga compensated", dup.json()["saga"]["status"])
 
+        # Week 7: the process is a BPMN 2.0 model that the orchestrator executes
+        model = (await c.get("/api/v1/processes/registration")).json()
+        out("BPMN model behind the sign-up (diagram: web app, Process page)",
+            [f"{n['name']} -> {n['call']['service']}" for n in model["nodes"] if n["type"] == "serviceTask"])
+
         # Week 12: authentication -> JWT
         tokens = {}
         for name in (alice, bob):
@@ -116,6 +121,16 @@ async def run(gateway: str = GATEWAY, verbose: bool = True) -> dict:
 
         # BFF aggregation
         out("BFF tweet details", (await c.get(f"/api/v1/bff/tweets/{tweet['id']}")).json())
+
+        # Week 1: the same question the classic SOA way - a SOAP message through the service bus
+        r = await c.post("/soap/TwitterService", headers={"content-type": "application/soap+xml"}, content=(
+            '<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope"><soap:Body>'
+            f'<GetTweetDetails xmlns="urn:twitter:soa:v1"><tweetId>{tweet["id"]}</tweetId></GetTweetDetails>'
+            "</soap:Body></soap:Envelope>"))
+        r.raise_for_status()
+        out("The same tweet over SOAP", r.text)
+        trace = (await c.get(f"/api/v1/esb/messages/{r.headers['x-esb-message-id']}")).json()
+        out("What the service bus did", [f"{s['kind']}: {s['detail']}" for s in trace["steps"]])
 
         # Week 12: zero trust - a forged/absent token is rejected everywhere
         r = await c.post("/api/v1/tweets", json={"text": "no token"})

@@ -82,6 +82,11 @@ class UserGrpcClient:
         resp = await self._unary(self.stub.BatchGetUsers, user_pb2.BatchGetUsersRequest(user_ids=list(set(user_ids))))
         return {uid: user_to_dict(u) for uid, u in resp.users.items()}
 
+    async def is_following(self, follower_id: str, followee_id: str) -> bool:
+        resp = await self._unary(self.stub.IsFollowing, user_pb2.IsFollowingRequest(
+            follower_id=follower_id, followee_id=followee_id))
+        return bool(resp.following)
+
     async def iter_followers(self, user_id: str, limit: int = 0) -> AsyncIterator[dict[str, Any]]:
         call = self.stub.ListFollowers(
             user_pb2.ListFollowersRequest(user_id=user_id, limit=limit),
