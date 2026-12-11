@@ -101,6 +101,33 @@ to shift them all. Option B also uses 3000, 8080, 9090, 16686, 19092 and 50051.
 
 ## Quick start
 
+### The easy way: `./run.sh`
+
+You need Python 3.11 or newer (3.12 recommended). Clone the repository, then run the script:
+
+```bash
+git clone https://github.com/nour-awad/twitter.git && cd twitter
+```
+
+```bash
+./run.sh
+```
+
+The first run creates `.venv` and installs everything (about a minute). Every run after that starts all 13 services and
+opens the web app at http://localhost:8000. Press Ctrl+C to stop.
+
+| Command | What it does |
+|---|---|
+| `./run.sh` | Start the app and open the web app in your browser |
+| `./run.sh demo` | Start the app, run the walkthrough of every course topic in the terminal, then stop |
+| `./run.sh test` | Run the tests |
+| `./run.sh video` | Record a 90-second demo video of the web app to `demo-video.webm` (installs Playwright the first time) |
+| `./run.sh help` | Show these commands |
+
+Port 8000 taken? Use other ports: `PORT=18000 ./run.sh`. Add `NO_BROWSER=1` to skip opening the browser.
+
+The options below do the same steps by hand, or run the app in Docker or Kubernetes instead.
+
 ### Option A: whole system in one process (no Docker, about 10 seconds)
 
 Run every command from the repository folder (`cd twitter`).

@@ -224,3 +224,6 @@ data/
 *.db
 *.db-wal
 *.db-shm
+
+# demo recording made by ./run.sh video
+demo-video.webm
